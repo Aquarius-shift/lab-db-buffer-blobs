@@ -1,0 +1,16 @@
+{
+  "name": "lab-db-buffer-blobs",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node src/server.js",
+    "happy": "node --test tests/happy.test.js",
+    "audit": "node --test tests/audit.test.js",
+    "test": "node --test tests/happy.test.js tests/audit.test.js"
+  },
+  "dependencies": {
+    "express": "5.3.0",
+    "multer": "2.5.0"
+  }
+}
