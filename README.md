@@ -33,3 +33,11 @@ The document database and object storage are in-memory simulators. Everything ru
 - Keep the route paths, the upload field names and the `createApp({ db, objectStore })` signature. The tests use them.
 
 Ticket #203 is easiest to finish after #201.
+
+## Track your work on GitHub
+
+Choose **Use this template** on GitHub and open your own repository. Make sure Issues and Actions are enabled there.
+
+In your copy, open **Actions** and select **Set up lab issues**. Choose **Run workflow** on the default branch, then open **Issues**. Each assignment matches a numbered audit test. Close it when the acceptance criteria pass.
+
+You can run setup again to add missing tickets. It leaves existing issues and closed work alone. The workflow skips the Aquarius Shift organization.

@@ -1,0 +1,108 @@
+name: Set up lab issues
+
+on:
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: setup-lab-issues
+  cancel-in-progress: false
+
+jobs:
+  populate:
+    if: >-
+      github.repository_owner != 'Aquarius-shift' &&
+      github.repository_owner_id != '373341709' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Create missing assignments in this copy
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TICKETS: |
+            [
+              {
+                "id": "201",
+                "title": "[Audit 201] Product photos and avatars make database backups grow unexpectedly",
+                "body": "**Reported by** Store operations · Fictional lab scenario\n\n### Observed behavior\n\nAdding a product photo or changing an avatar increases the backup size by roughly the size of the upload. The media storage usage barely changes.\n\n### Expected behavior\n\nSaving a picture should leave a small database record, and the original image should still be retrievable.\n\n### Reproduce locally\n\n1. Start with the seeded shop. In the local upload exercise, add a product photo and replace a customer avatar.\n2. Run `npm run audit` and compare the record sizes for the sample catalog and the two new uploads in ticket 201.\n\n### Acceptance criteria\n\n- [ ] Both uploads return `201`. Seeded and newly saved records stay within the 2,000-byte budget used by the audit.\n- [ ] Each image has the metadata promised in the README. Retrieving the referenced object returns the original bytes.\n- [ ] `npm run audit` passes ticket `#201` and `npm run happy` stays green.",
+                "labels": {
+                  "bug": "d73a4a",
+                  "audit-ticket": "4C3DA5",
+                  "storage": "006D77"
+                }
+              },
+              {
+                "id": "202",
+                "title": "[Audit 202] Five products take about 15 MB to list on a slow connection",
+                "body": "**Reported by** Mobile QA · Fictional lab scenario\n\n### Observed behavior\n\nThe shop stalls before it can display even the first five products. The list response alone is about 15 MB.\n\n### Expected behavior\n\nShoppers should receive the catalog quickly and still be able to load each picture.\n\n### Reproduce locally\n\n1. Start the seeded shop with `npm start` and request `GET /api/products` before adding any products.\n2. Measure the response body in bytes, then check whether each of the five entries has a working picture URL.\n\n### Acceptance criteria\n\n- [ ] The five-item response is smaller than 50 KB (51,200 bytes).\n- [ ] Every item has an `imageUrl` that returns `200` and the complete 1,500,000-byte sample PNG.\n- [ ] `npm run audit` passes ticket `#202` and `npm run happy` stays green.",
+                "labels": {
+                  "bug": "d73a4a",
+                  "audit-ticket": "4C3DA5",
+                  "performance": "CF7C00"
+                }
+              },
+              {
+                "id": "203",
+                "title": "[Audit 203] Uploads accept unsupported files and charge storage twice for repeat images",
+                "body": "**Reported by** Customer support · Fictional lab scenario\n\n### Observed behavior\n\nStaff uploaded text and oversized files as pictures. Reusing the same picture for two products and an avatar also consumes extra storage.\n\n### Expected behavior\n\nThe same upload policy should apply to product pictures and avatars. Identical pictures should occupy one stored object.\n\n### Reproduce locally\n\n1. Use the local upload fixtures for ticket 203 to try text, SVG and images at and above the published size limit.\n2. Repeat one valid picture across two products and an avatar. Compare the object count before and after. Check ticket 201 first if the count never changes.\n\n### Acceptance criteria\n\n- [ ] PNG, JPEG and WebP are accepted up to and including 2 MiB. Unsupported types return `400` or `415`, and larger files return `413` without creating a product.\n- [ ] The three identical uploads succeed and add exactly one stored object.\n- [ ] `npm run audit` passes ticket `#203` and `npm run happy` stays green.",
+                "labels": {
+                  "bug": "d73a4a",
+                  "audit-ticket": "4C3DA5",
+                  "storage": "006D77"
+                }
+              }
+            ]
+        run: |
+          import json, os, re, subprocess, time
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          if repo.split("/")[0].casefold() == "aquarius-shift":
+              raise SystemExit("Run setup in your own copy.")
+
+          def api(path, payload=None):
+              cmd = ["gh", "api", f"repos/{repo}/{path}"]
+              if payload is None:
+                  cmd += ["--paginate", "--slurp"]
+                  return [item for page in json.loads(subprocess.check_output(cmd)) for item in page]
+              cmd += ["--method", "POST", "--input", "-"]
+              result = subprocess.check_output(cmd, input=json.dumps(payload).encode())
+              time.sleep(1)
+              return json.loads(result)
+
+          tickets = json.loads(os.environ["TICKETS"])
+          existing = api("issues?state=all&per_page=100")
+          seen = set()
+          for item in existing:
+              if "pull_request" in item:
+                  continue
+              # Keep completed work and progress intact, even after a title change.
+              marker = re.search(r"<!-- aquarius-audit:(\d+) -->", item.get("body") or "")
+              title = re.match(r"^\[Audit (\d+)\]", item["title"])
+              if marker or title:
+                  seen.add((marker or title).group(1))
+
+          labels = {label["name"].casefold() for label in api("labels?per_page=100")}
+          created = 0
+          for ticket in tickets:
+              number = ticket["id"]
+              if number in seen:
+                  print(f"Audit {number} already exists. Skipping.")
+                  continue
+              for label, color in ticket["labels"].items():
+                  if label.casefold() not in labels:
+                      api("labels", {"name": label, "color": color})
+                      labels.add(label.casefold())
+              base = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/blob/{os.environ['GITHUB_SHA']}"
+              body = (f"<!-- aquarius-audit:{number} -->\n\n" + ticket["body"]
+                      + f"\n\n[Setup]({base}/README.md) · [Audit brief]({base}/AUDIT_BRIEF.md)"
+                      + "\n\nClose this issue when the acceptance criteria pass in your copy.")
+              result = api("issues", {"title": ticket["title"], "body": body,
+                                       "labels": list(ticket["labels"])})
+              print(f"Audit {number} created as issue #{result['number']}.")
+              seen.add(number)
+              created += 1
+          print(f"Created {created} of {len(tickets)} assignments. See the Issues tab.")
